@@ -1,6 +1,6 @@
 {
     "name": "vite-plugin-i18n-split",
-    "version": "0.1.0",
+    "version": "0.1.1",
     "description": "Split i18n dictionaries into per-page bundles traced from your code, so a browser downloads only the strings of the pages it opens.",
     "keywords": [
         "vite",

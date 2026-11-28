@@ -26,7 +26,10 @@ export interface TracedKeys extends Trace {
     locales: string[];
     /** Each page's file (absolute) by page name. */
     pageFiles: Record<string, string>;
-    /** What `load(locale, name)` returns: the bundle's chunks merged, or `undefined` for a name that is none. */
+    /**
+     * What `load(locale, name)` returns: the bundle's chunks merged, or `undefined` for a name that is none. It is
+     * the same object on every call, so leave it unchanged.
+     */
     bundle(locale: string, name: string): Bundle | undefined;
 }
 
@@ -36,18 +39,31 @@ export async function traceKeys(options: TraceKeysOptions): Promise<TracedKeys> 
     const ctx = context(options, root);
     const traced = await trace(ctx, aliasResolver(root, options.alias));
     const planned = plan(ctx, traced);
+    // a test asks for the shell's bundle beside every page: merging its chunks each time was most of its run
+    const merged = new Map<string, Bundle>();
 
     return {
         ...traced,
         plan: planned,
         locales: Object.keys(ctx.locales),
         pageFiles: pageFiles(ctx),
-        bundle: (locale, name) =>
-            locale in ctx.locales && Object.hasOwn(planned.bundles, name)
-                ? planned.bundles[name].reduce<Bundle>(
-                      (all, chunk) => merge(all, chunkStrings(ctx, planned.chunks[chunk], locale)),
-                      {},
-                  )
-                : undefined,
+        bundle: (locale, name) => {
+            if (!(locale in ctx.locales) || !Object.hasOwn(planned.bundles, name)) {
+                return undefined;
+            }
+
+            const key = `${locale}\0${name}`;
+            let bundle = merged.get(key);
+
+            if (bundle === undefined) {
+                bundle = planned.bundles[name].reduce<Bundle>(
+                    (all, chunk) => merge(all, chunkStrings(ctx, planned.chunks[chunk], locale)),
+                    {},
+                );
+                merged.set(key, bundle);
+            }
+
+            return bundle;
+        },
     };
 }
