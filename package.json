@@ -1,0 +1,82 @@
+{
+    "name": "vite-plugin-i18n-split",
+    "version": "0.1.0",
+    "description": "Split i18n dictionaries into per-page bundles traced from your code, so a browser downloads only the strings of the pages it opens.",
+    "keywords": [
+        "vite",
+        "vite-plugin",
+        "i18n",
+        "i18next",
+        "code-splitting",
+        "translations"
+    ],
+    "license": "MIT",
+    "author": "Arthur Grand",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/artygrand/vite-plugin-i18n-split.git"
+    },
+    "type": "module",
+    "exports": {
+        ".": {
+            "types": "./dist/index.d.ts",
+            "default": "./dist/index.js"
+        },
+        "./i18next": {
+            "types": "./dist/i18next.d.ts",
+            "default": "./dist/i18next.js"
+        },
+        "./react": {
+            "types": "./dist/react.d.ts",
+            "default": "./dist/react.js"
+        },
+        "./testing": {
+            "types": "./dist/testing.d.ts",
+            "default": "./dist/testing.js"
+        },
+        "./client": {
+            "types": "./client.d.ts"
+        },
+        "./package.json": "./package.json"
+    },
+    "files": [
+        "dist",
+        "client.d.ts"
+    ],
+    "engines": {
+        "node": ">=20"
+    },
+    "scripts": {
+        "build": "rm -rf dist && tsc -p tsconfig.build.json",
+        "typecheck": "tsc --noEmit",
+        "test": "vitest run",
+        "prepack": "npm run build"
+    },
+    "dependencies": {
+        "tinyglobby": "^0.2.17"
+    },
+    "peerDependencies": {
+        "i18next": ">=23",
+        "react": ">=18",
+        "vite": "^7.0.0 || ^8.0.0"
+    },
+    "peerDependenciesMeta": {
+        "i18next": {
+            "optional": true
+        },
+        "react": {
+            "optional": true
+        }
+    },
+    "devDependencies": {
+        "@types/node": "^22.20.7",
+        "@types/react": "^19.3.3",
+        "@types/react-dom": "^19.3.0",
+        "i18next": "^26.7.2",
+        "react": "^19.3.1",
+        "react-dom": "^19.3.1",
+        "typescript": "~5.9.3",
+        "vite": "^8.4.0",
+        "vitest": "^4.1.12"
+    }
+}

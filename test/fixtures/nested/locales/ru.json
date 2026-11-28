@@ -1,0 +1,11 @@
+{
+    "common": { "save": "Сохранить", "cancel": "Отмена" },
+    "home": {
+        "title": "Главная",
+        "items_one": "{{count}} предмет",
+        "items_few": "{{count}} предмета",
+        "items_many": "{{count}} предметов",
+        "items_other": "{{count}} предмета"
+    },
+    "about": { "title": "О нас" }
+}

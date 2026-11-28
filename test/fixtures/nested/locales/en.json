@@ -1,0 +1,5 @@
+{
+    "common": { "save": "Save", "cancel": "Cancel" },
+    "home": { "title": "Home", "items_one": "{{count}} item", "items_other": "{{count}} items" },
+    "about": { "title": "About" }
+}

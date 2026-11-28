@@ -1,0 +1,118 @@
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { build, createServer, version, type Rollup, type UserConfig } from 'vite';
+import { afterAll, describe, expect, it } from 'vitest';
+import { i18nSplit, type I18nSplitOptions } from '../src/index.js';
+import { basic, basicAlias, basicOptions } from './helpers.js';
+
+const bundleOf = async (
+    options: I18nSplitOptions,
+    resolve: UserConfig['resolve'] = { alias: basicAlias(basic) },
+    root = basic,
+) =>
+    (await build({
+        root,
+        configFile: false,
+        logLevel: 'silent',
+        resolve,
+        plugins: [i18nSplit(options)],
+        build: { write: false, rollupOptions: { input: join(root, 'src/main.ts') } },
+    })) as Rollup.RollupOutput;
+
+describe('vite build', () => {
+    it('makes one chunk per bundle and locale, and a page’s chunk holds only its own strings', async () => {
+        const { output } = await bundleOf(basicOptions({ strategy: 'shared', minSharedBytes: 0 }));
+        const chunks = output.filter((item): item is Rollup.OutputChunk => item.type === 'chunk');
+        const virtual = (pattern: RegExp) =>
+            chunks.filter((chunk) => pattern.test(chunk.facadeModuleId?.replace('\0', '') ?? ''));
+        const strings = virtual(/^virtual:i18n-split\/[^/]+\/.+$/);
+
+        // @shell, home, users/create, users/index and @shared/0, in en, ja and ru
+        expect(strings).toHaveLength(15);
+        expect(virtual(/^virtual:i18n-split\/[^/]+$/)).toHaveLength(3);
+
+        const home = strings.find((chunk) => chunk.facadeModuleId!.endsWith('/en/en~home'))!;
+
+        expect(home.fileName).toMatch(/en~home-.+\.js$/);
+        expect(home.code).toContain('Welcome home');
+        expect(home.code).not.toContain('People');
+        expect(home.code).not.toContain('Nothing here yet');
+
+        const entry = chunks.find((chunk) => chunk.isEntry)!;
+
+        expect(entry.code).not.toContain('Welcome home');
+    });
+
+    // resolve.tsconfigPaths came with Vite 8
+    it.skipIf(Number(version.split('.')[0]) < 8)('resolves imports as the app configures (tsconfig paths)', async () => {
+        const { output } = await bundleOf(basicOptions({ strategy: 'isolated' }), { tsconfigPaths: true });
+        const chunk = (suffix: string) =>
+            output.find(
+                (item): item is Rollup.OutputChunk =>
+                    item.type === 'chunk' && Boolean(item.facadeModuleId?.endsWith(suffix)),
+            )!;
+
+        expect(chunk('/en/en~@shell').code).toContain('badge_new');
+        expect(chunk('/en/en~home').code).toContain('greeting_hello');
+    });
+
+    it('fails on a key built from nothing fixed', async () => {
+        await expect(bundleOf(basicOptions({ pages: 'src/bad/*.ts' }))).rejects.toThrow(/built from nothing fixed/);
+    });
+});
+
+describe('dev server', () => {
+    const root = mkdtempSync(join(tmpdir(), 'i18n-split-'));
+
+    afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+    it('serves the bundles and sees a dictionary or code edit', async () => {
+        cpSync(basic, root, { recursive: true });
+        const server = await createServer({
+            root,
+            configFile: false,
+            logLevel: 'silent',
+            resolve: { alias: basicAlias(root) },
+            plugins: [i18nSplit(basicOptions({ strategy: 'shared', minSharedBytes: 0 }))],
+            server: { middlewareMode: true, ws: false },
+            appType: 'custom',
+        });
+
+        try {
+            const runtime = () => server.ssrLoadModule('virtual:i18n-split');
+            const ruString = async (name: string, key: string) =>
+                ((await (await runtime()).load('ru', name)) as Record<string, string>)[key];
+
+            expect(await (await runtime()).load('ru', 'users/index')).toEqual({
+                row_only: 'Только в строке',
+                users_title: 'Люди',
+                table_empty: 'Пока пусто',
+                table_loading: 'Загружаем строки таблицы',
+            });
+
+            // quotes and backslashes survive the module's string
+            expect(((await (await runtime()).load('en', 'home')) as Record<string, string>).greeting_hello).toBe(
+                'Hello, it\'s "you" \\o/',
+            );
+            await (await runtime()).load('ru', 'home');
+            const graph = server.environments.ssr.moduleGraph;
+            const home = graph.getModuleById('\0virtual:i18n-split/ru/ru~home')!.transformResult;
+            const file = join(root, 'locales/ru.json');
+
+            writeFileSync(file, readFileSync(file, 'utf8').replace('Пока пусто', 'Ничего нет'));
+
+            await expect.poll(() => ruString('users/index', 'table_empty'), { timeout: 5000 }).toBe('Ничего нет');
+            // a bundle that didn't change isn't built again
+            expect(graph.getModuleById('\0virtual:i18n-split/ru/ru~home')!.transformResult).toBe(home);
+
+            // a key written into a page's code reaches its bundle
+            const page = join(root, 'src/pages/home.tsx');
+
+            writeFileSync(page, `${readFileSync(page, 'utf8')}\nexport const extra = t('never_used');\n`);
+            await expect.poll(() => ruString('home', 'never_used'), { timeout: 5000 }).toBe('Никто не пишет');
+        } finally {
+            await server.close();
+        }
+    });
+});
