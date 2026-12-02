@@ -1,6 +1,6 @@
 {
     "name": "vite-plugin-i18n-split",
-    "version": "0.1.1",
+    "version": "0.2.0",
     "description": "Split i18n dictionaries into per-page bundles traced from your code, so a browser downloads only the strings of the pages it opens.",
     "keywords": [
         "vite",
@@ -29,6 +29,10 @@
         "./react": {
             "types": "./dist/react.d.ts",
             "default": "./dist/react.js"
+        },
+        "./chunks": {
+            "types": "./dist/chunks.d.ts",
+            "default": "./dist/chunks.js"
         },
         "./testing": {
             "types": "./dist/testing.d.ts",

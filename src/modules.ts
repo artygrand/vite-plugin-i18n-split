@@ -3,6 +3,9 @@ import { SHELL } from './options.js';
 
 export const MAIN = 'virtual:i18n-split';
 
+/** The id `virtual:i18n-split` has in the bundle's module graph, as `getModuleInfo()` and `importers` name it. */
+export const STRINGS_MODULE_ID = `\0${MAIN}`;
+
 // the runtime of `virtual:i18n-split`: each locale's map is a chunk of its own, so a browser fetches only its own
 const runtime = `
 export const SHELL = ${JSON.stringify(SHELL)};

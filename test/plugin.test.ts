@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { build, createServer, version, type Rollup, type UserConfig } from 'vite';
 import { afterAll, describe, expect, it } from 'vitest';
-import { i18nSplit, type I18nSplitOptions } from '../src/index.js';
+import { i18nSplit, STRINGS_MODULE_ID, type I18nSplitOptions } from '../src/index.js';
+import { startupChunks } from '../src/chunks.js';
 import { basic, basicAlias, basicOptions } from './helpers.js';
 
 const bundleOf = async (
@@ -57,8 +58,66 @@ describe('vite build', () => {
         expect(chunk('/en/en~home').code).toContain('greeting_hello');
     });
 
+    it('names its module in the module graph STRINGS_MODULE_ID', async () => {
+        let importers: readonly string[] = [];
+
+        await build({
+            root: basic,
+            configFile: false,
+            logLevel: 'silent',
+            resolve: { alias: basicAlias(basic) },
+            plugins: [
+                i18nSplit(basicOptions()),
+                {
+                    name: 'importers',
+                    generateBundle() {
+                        importers = this.getModuleInfo(STRINGS_MODULE_ID)?.importers ?? [];
+                    },
+                },
+            ],
+            build: { write: false, rollupOptions: { input: join(basic, 'src/main.ts') } },
+        });
+
+        expect(importers).toContain(join(basic, 'src/main.ts'));
+    });
+
     it('fails on a key built from nothing fixed', async () => {
         await expect(bundleOf(basicOptions({ pages: 'src/bad/*.ts' }))).rejects.toThrow(/built from nothing fixed/);
+    });
+});
+
+// Rolldown's chunk groups came with Vite 8
+describe.skipIf(Number(version.split('.')[0]) < 8)('startupChunks()', () => {
+    const root = join(import.meta.dirname, 'fixtures/chunks');
+    const chunksOf = async (groups?: ReturnType<typeof startupChunks>) =>
+        (
+            (await build({
+                root,
+                configFile: false,
+                logLevel: 'silent',
+                plugins: [i18nSplit({ dictionaries: 'locales', shell: 'src/main.ts', pages: 'src/pages/*.ts' })],
+                build: {
+                    write: false,
+                    rolldownOptions: { input: join(root, 'src/main.ts'), output: { codeSplitting: { groups } } },
+                },
+            })) as Rollup.RollupOutput
+        ).output.filter((item): item is Rollup.OutputChunk => item.type === 'chunk');
+    const importersOfEntry = (chunks: Rollup.OutputChunk[]) => {
+        const entry = chunks.find((chunk) => chunk.isEntry)!;
+
+        return chunks.filter((chunk) => [...chunk.imports, ...chunk.dynamicImports].includes(entry.fileName));
+    };
+
+    it('leaves nothing importing the entry, which keeps what imports the strings module', async () => {
+        // without the groups the page imports the shared code from the entry
+        expect(importersOfEntry(await chunksOf())).not.toHaveLength(0);
+
+        const chunks = await chunksOf(startupChunks());
+        const holding = (file: string) => chunks.find((chunk) => chunk.moduleIds.includes(join(root, file)))!;
+
+        expect(importersOfEntry(chunks)).toHaveLength(0);
+        expect(holding('src/menu.ts').isEntry).toBe(true);
+        expect(holding('src/format.ts').name).toMatch(/^startup/);
     });
 });
 

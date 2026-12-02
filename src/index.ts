@@ -1,11 +1,12 @@
 import { resolve as resolvePath } from 'node:path';
 import { createFilter, normalizePath, type Plugin, type ResolvedConfig, type ViteDevServer } from 'vite';
-import { generate, MAIN } from './modules.js';
+import { generate, MAIN, STRINGS_MODULE_ID } from './modules.js';
 import type { I18nSplitOptions } from './options.js';
 import { context, dictionaryGlob, extraFiles, list, plan, trace, type Resolver, type Trace } from './trace.js';
 
 export type { I18nSplitOptions } from './options.js';
 export { SHELL, defaultPluralSuffixes } from './options.js';
+export { STRINGS_MODULE_ID } from './modules.js';
 
 interface State {
     trace: Trace;
@@ -76,7 +77,7 @@ export function i18nSplit(options: I18nSplitOptions): Plugin {
             return id === MAIN || id.startsWith(`${MAIN}/`) ? `\0${id}` : undefined;
         },
         async load(id) {
-            if (!id.startsWith(`\0${MAIN}`)) {
+            if (!id.startsWith(STRINGS_MODULE_ID)) {
                 return undefined;
             }
 

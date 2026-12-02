@@ -177,6 +177,31 @@ With `strategy: 'shared'` (the default), the shell's keys are never repeated in 
 
 A low threshold gives fewer repeated bytes over a long session but more, smaller requests per page; groups of a few hundred bytes cost more in requests and compression overhead than they save.
 
+## Keep the cache across deploys
+
+A chunk's hashed name changes with its own code and with the names of the chunks it imports. The strings module names every locale's chunks, so a changed string gives a new name to its chunk, to its locale's index, and to the chunk holding the strings module: in most apps that is the entry, which also names every page through `import.meta.glob`. Vite puts the code the entry loads at start into the entry itself, so most pages import from it, and every one of them gets a new name too: after one changed string or one edited page, browsers download about half the app again. In an app of 1,300 chunks, a changed string renamed 622 files.
+
+With Vite 8, `startupChunks()` moves what the entry loads at start into chunks of its own: packages into `vendor`, which changes only with an update, and the app's code into `startup`, split by the pages that use it. What imports the strings module stays in the entry. Then nothing imports the entry, and a changed string renames three files: its chunk, its locale's index and the entry. An edited page renames two.
+
+```ts
+import { defineConfig } from 'vite';
+import { i18nSplit } from 'vite-plugin-i18n-split';
+import { startupChunks } from 'vite-plugin-i18n-split/chunks';
+
+export default defineConfig({
+    plugins: [i18nSplit(/* … */)],
+    build: {
+        rolldownOptions: {
+            output: {
+                codeSplitting: { groups: startupChunks() }, // or [...startupChunks(), ...yourGroups]
+            },
+        },
+    },
+});
+```
+
+The same app's start then loaded 24 files instead of 103, and 816 kB gzipped instead of 845. A module that nearly every page imports (a button) still renames nearly every page when it changes; that comes from how chunks are named, not from the strings. The strings' importers are worked out once per build, so `vite build --watch` does not see an import added after the first build. `STRINGS_MODULE_ID`, the strings module's id in the module graph, is exported for groups of your own.
+
 ## Limits
 
 - A key built from nothing fixed (`` t(`${section}_title`) ``) can't be traced to its page, and fails the build. Write such keys out whole (a table of literals, a union type), or give the template a fixed start.
