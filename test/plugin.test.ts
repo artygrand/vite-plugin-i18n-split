@@ -1,4 +1,4 @@
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { build, createServer, version, type Rollup, type UserConfig } from 'vite';
@@ -88,8 +88,12 @@ describe('vite build', () => {
 
 // Rolldown's chunk groups came with Vite 8
 describe.skipIf(Number(version.split('.')[0]) < 8)('startupChunks()', () => {
-    const root = join(import.meta.dirname, 'fixtures/chunks');
-    const chunksOf = async (groups?: ReturnType<typeof startupChunks>) =>
+    const fixture = join(import.meta.dirname, 'fixtures/chunks');
+    const chunksOf = async (
+        groups?: ReturnType<typeof startupChunks>,
+        root = fixture,
+        input: string | Record<string, string> = join(root, 'src/main.ts'),
+    ) =>
         (
             (await build({
                 root,
@@ -98,7 +102,7 @@ describe.skipIf(Number(version.split('.')[0]) < 8)('startupChunks()', () => {
                 plugins: [i18nSplit({ dictionaries: 'locales', shell: 'src/main.ts', pages: 'src/pages/*.ts' })],
                 build: {
                     write: false,
-                    rolldownOptions: { input: join(root, 'src/main.ts'), output: { codeSplitting: { groups } } },
+                    rolldownOptions: { input, output: { codeSplitting: { groups } } },
                 },
             })) as Rollup.RollupOutput
         ).output.filter((item): item is Rollup.OutputChunk => item.type === 'chunk');
@@ -113,7 +117,7 @@ describe.skipIf(Number(version.split('.')[0]) < 8)('startupChunks()', () => {
         expect(importersOfEntry(await chunksOf())).not.toHaveLength(0);
 
         const chunks = await chunksOf(startupChunks());
-        const holding = (file: string) => chunks.find((chunk) => chunk.moduleIds.includes(join(root, file)))!;
+        const holding = (file: string) => chunks.find((chunk) => chunk.moduleIds.includes(join(fixture, file)))!;
 
         expect(importersOfEntry(chunks)).toHaveLength(0);
         expect(holding('src/menu.ts').isEntry).toBe(true);
@@ -127,6 +131,48 @@ describe.skipIf(Number(version.split('.')[0]) < 8)('startupChunks()', () => {
 
         expect(vendor.dynamicImports).not.toHaveLength(0);
         expect([...vendor.imports, ...vendor.dynamicImports].filter((file) => startup.includes(file))).toEqual([]);
+    });
+
+    it('keeps the startup chunks from importing each other in a cycle', async () => {
+        // a → b → c, each loaded by more entries than the one before, and d loaded by the entries of a and c: Rolldown's
+        // merge of small parts took d into a, then a into c, with b left between them
+        // (https://github.com/rolldown/rolldown/issues/12302)
+        const root = mkdtempSync(join(tmpdir(), 'i18n-split-chunks-'));
+        const write = (file: string, code: string) => writeFileSync(join(root, 'src', file), code);
+        const shared = (name: string, kb: number, imported = '') =>
+            write(
+                `shared/${name}.ts`,
+                (imported && `import { ${imported} } from './${imported}';\n`) +
+                    `export const ${name} = () => ${JSON.stringify('x'.repeat(kb * 1024))}${imported && ` + ${imported}()`};\n`,
+            );
+
+        try {
+            cpSync(fixture, root, { recursive: true });
+            mkdirSync(join(root, 'src/shared'));
+            shared('a', 2, 'b');
+            shared('b', 20, 'c');
+            shared('c', 30);
+            shared('d', 1);
+            write('main.ts', "import { menu } from './menu';\nmenu('');\n");
+            write('one.ts', "import { a } from './shared/a';\nimport { d } from './shared/d';\nconsole.log(a() + d());\n");
+            write('two.ts', "import { b } from './shared/b';\nconsole.log(b());\n");
+            write('three.ts', "import { c } from './shared/c';\nimport { d } from './shared/d';\nconsole.log(c() + d());\n");
+
+            const chunks = await chunksOf(startupChunks(), root, {
+                main: join(root, 'src/main.ts'),
+                ...Object.fromEntries(['one', 'two', 'three'].map((name) => [name, join(root, `src/${name}.ts`)])),
+            });
+            const importsOf = new Map(chunks.map((chunk) => [chunk.fileName, chunk.imports]));
+            const reaches = (from: string, to: string, seen = new Set<string>()): boolean =>
+                (importsOf.get(from) ?? []).some(
+                    (file) => file === to || (!seen.has(file) && Boolean(seen.add(file)) && reaches(file, to, seen)),
+                );
+
+            expect(chunks.filter((chunk) => chunk.name.startsWith('startup')).length).toBeGreaterThan(1);
+            expect(chunks.filter((chunk) => reaches(chunk.fileName, chunk.fileName)).map((chunk) => chunk.name)).toEqual([]);
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
     });
 });
 

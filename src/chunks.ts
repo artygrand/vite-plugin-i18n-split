@@ -58,7 +58,9 @@ export function startupChunks(): Rolldown.CodeSplittingGroup[] {
             priority: 1,
             // split by the pages using it, so an edit renames only what imports that part
             entriesAware: true,
-            entriesAwareMergeThreshold: 10 * 1024,
+            // no entriesAwareMergeThreshold: Rolldown can merge two parts with a third one between them on the import
+            // path, and the two chunks then import each other and may read a binding before it is set
+            // (https://github.com/rolldown/rolldown/issues/12302)
         },
     ];
 }
