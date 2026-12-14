@@ -200,6 +200,8 @@ export default defineConfig({
 });
 ```
 
+A package module that another package loads with `import()` and the app also imports gets a chunk of its own, named after its package: Inertia loads axios with `import('axios')`, and `axios/index.js` is such a module. Rolldown doesn't give it the `$initial` tag when its package declares `"sideEffects": false` ([rolldown#12299](https://github.com/rolldown/rolldown/issues/12299)), so `vendor` would skip it and `startup` would take it in. `vendor`'s `import()` would then name a startup chunk, and `vendor` with every chunk importing it would be renamed after any edit of the app's startup code: in one app an edited header renamed 368 files instead of 148.
+
 The same app's start then loaded 24 files instead of 103, and 816 kB gzipped instead of 845. A module that nearly every page imports (a button) still renames nearly every page when it changes; that comes from how chunks are named, not from the strings. The strings' importers are worked out once per build, so `vite build --watch` does not see an import added after the first build. `STRINGS_MODULE_ID`, the strings module's id in the module graph, is exported for groups of your own.
 
 ## Limits

@@ -119,6 +119,15 @@ describe.skipIf(Number(version.split('.')[0]) < 8)('startupChunks()', () => {
         expect(holding('src/menu.ts').isEntry).toBe(true);
         expect(holding('src/format.ts').name).toMatch(/^startup/);
     });
+
+    it('keeps vendor from loading app code, when a package loads with import() one the app imports', async () => {
+        const chunks = await chunksOf(startupChunks());
+        const vendor = chunks.find((chunk) => chunk.name === 'vendor')!;
+        const startup = chunks.filter((chunk) => chunk.name.startsWith('startup')).map((chunk) => chunk.fileName);
+
+        expect(vendor.dynamicImports).not.toHaveLength(0);
+        expect([...vendor.imports, ...vendor.dynamicImports].filter((file) => startup.includes(file))).toEqual([]);
+    });
 });
 
 describe('dev server', () => {
